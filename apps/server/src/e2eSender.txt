@@ -12,29 +12,39 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
   }
 }
 final class Main: UIViewController {
-  func file(_ dir: String, _ name: String, _ text: String?) -> URL {
+  func file(_ dir: String, _ name: String, _ text: String) -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(dir); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-    let u = d.appendingPathComponent(name)
-    let body = text.map { "%PDF-1.4\n% \($0)\n" + String(repeating: "\($0) line\n", count: 200) + "%%EOF\n" } ?? ""
-    try! Data(body.utf8).write(to: u); return u
+    let u = d.appendingPathComponent(name); var data = Data()
+    if text.isEmpty {} else if name.hasSuffix("png") { data = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).pngData { c in (text == "first" ? UIColor.red : UIColor.blue).setFill(); c.fill(CGRect(x: 0, y: 0, width: 60, height: 60)) } }
+    else { data = Data(((name.hasSuffix("pdf") ? "%PDF-1.4\n" : "") + String(repeating: "\(text) line\n", count: text == "first" ? 200 : 300)).utf8) }
+    try! data.write(to: u); return u
   }
-  func share(_ items: [Any]) { let v = UIActivityViewController(activityItems: items, applicationActivities: nil); v.popoverPresentationController?.sourceView = view; present(v, animated: true) }
-  func provider(_ u: URL) -> NSItemProvider { NSItemProvider(contentsOf: u)! }
-  func config(_ u: [URL]) { let v = UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: u.map(provider))); present(v, animated: true) }
-  func reports() -> [URL] { [file("a", "r.pdf", "first"), file("b", "r.pdf", "second")] }
-  func empties() -> [URL] { [file("c", "empty.pdf", nil), file("c", "full.pdf", "full")] }
+  func own(_ u: URL) -> NSItemProvider { NSItemProvider(contentsOf: u)! }
+  func plain(_ u: URL) -> NSItemProvider {
+    let p = NSItemProvider(); p.suggestedName = u.lastPathComponent
+    p.registerFileRepresentation(forTypeIdentifier: UTType(filenameExtension: u.pathExtension)!.identifier, fileOptions: [], visibility: .all) { done in done(u, false, nil); return nil }
+    return p
+  }
+  func item(_ p: [NSItemProvider]) -> NSExtensionItem { let i = NSExtensionItem(); i.attachments = p; return i }
+  func share(_ items: [Any]) { present(UIActivityViewController(activityItems: items, applicationActivities: nil), animated: true) }
   override func viewDidLoad() {
     super.viewDidLoad(); view.backgroundColor = .systemBackground
-    let cases: [(String, () -> Void)] = [
-      ("Reports as links", { self.share(self.reports()) }),
-      ("Reports as providers", { self.share(self.reports().map(self.provider)) }),
-      ("Reports as config", { self.config(self.reports()) }),
-      ("Empty as links", { self.share(self.empties()) }),
-      ("Empty as providers", { self.share(self.empties().map(self.provider)) }),
-      ("Empty as config", { self.config(self.empties()) }),
-    ]
-    let st = UIStackView(arrangedSubviews: cases.map { c in UIButton(configuration: { var f = UIButton.Configuration.filled(); f.title = c.0; return f }(), primaryAction: UIAction { _ in c.1() }) })
-    st.axis = .vertical; st.spacing = 14; st.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(st)
-    NSLayoutConstraint.activate([st.centerXAnchor.constraint(equalTo: view.centerXAnchor), st.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 80), st.widthAnchor.constraint(equalToConstant: 260)])
+    let rows = UIStackView(); rows.axis = .vertical; rows.spacing = 6; rows.translatesAutoresizingMaskIntoConstraints = false
+    for e in ["pdf", "png", "txt", "zip"] {
+      let two = { [self.file("a", "r." + e, "first"), self.file("b", "r." + e, "second")] }
+      let emp = { [self.file("c", "0." + e, ""), self.file("c", "full." + e, "second")] }
+      let modes: [(String, () -> Void)] = [
+        ("L1", { self.share([two()[0]]) }), ("L2", { self.share(two()) }),
+        ("E2", { self.share([self.item(two().map(self.own))]) }), ("I2", { self.share(two().map { self.item([self.own($0)]) }) }),
+        ("P2", { self.share([self.item(two().map(self.plain))]) }), ("Q2", { self.share(two().map { self.item([self.plain($0)]) }) }),
+        ("P0", { self.share([self.item(emp().map(self.plain))]) }), ("Q0", { self.share(emp().map { self.item([self.plain($0)]) }) }), ("L0", { self.share(emp()) }),
+      ]
+      for part in [modes[0..<5], modes[5..<9]] {
+        let row = UIStackView(arrangedSubviews: part.map { m in let b = UIButton(type: .system, primaryAction: UIAction(title: e + m.0) { _ in m.1() }); b.titleLabel?.font = .systemFont(ofSize: 15); return b })
+        row.distribution = .fillEqually; rows.addArrangedSubview(row)
+      }
+    }
+    view.addSubview(rows)
+    NSLayoutConstraint.activate([rows.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8), rows.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), rows.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
   }
 }

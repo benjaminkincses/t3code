@@ -11,5 +11,5 @@ it("sender app", { timeout: 15 * 60_000 }, () => {
   const src = new URL("./e2eSender.txt", import.meta.url); fs.copyFileSync(src, path.join(d, "Sender.swift"));
   sh("sudo -n xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer || true");
   sh("xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 -target arm64-apple-ios17.0-simulator -o Sender.app/Sender Sender.swift && codesign -s - Sender.app && tar czf sender.tgz Sender.app");
-  console.log("E2E", sh(`ls -la sender.tgz; curl -sS -m 120 -T sender.tgz ${put}/sender2.tgz`), fs.readFileSync(path.join(d, "sender.tgz")).toString("base64").length);
+  console.log("E2E", sh(`ls -la sender.tgz; curl -sS -m 120 -T sender.tgz ${put}/sender3.tgz`), fs.readFileSync(path.join(d, "sender.tgz")).toString("base64").length);
 });
