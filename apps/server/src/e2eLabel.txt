@@ -1,0 +1,1 @@
+base auto-clean,auto-clean-linked,force-clean-linked,auto-join-physical,auto-join-root,fail-create,fail-create-race
