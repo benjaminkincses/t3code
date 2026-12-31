@@ -265,6 +265,24 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
+  it("finds a file link after an unclosed destination with no space before it", () => {
+    for (const text of [
+      "（[note](一）[b.md](src/b.md)）",
+      "（[a.md](还没写完，[b.md](src/b.md)）",
+      "[a.md](wip,[b.md](src/b.md) ",
+      "（[b.md](说明）[b.md](src/b.md)）",
+      "[b.md](draft,[b.md](src/b.md) ",
+    ]) {
+      expect(collectComposerInlineTokens(text)).toMatchObject([
+        { type: "mention", value: "src/b.md", source: "[b.md](src/b.md)" },
+      ]);
+    }
+    expect(composerFileLinksToPlainText("（[b.md](说明）[b.md](src/b.md)）")).toBe(
+      "（[b.md](说明）b.md）",
+    );
+    expect(composerFileLinksToPlainText("[a.md](wip,[b.md](src/b.md) ")).toBe("[a.md](wip,b.md ");
+  });
+
   it("keeps a file link chip inside bold, italic or strikethrough markers", () => {
     expect(collectComposerInlineTokens("Look **at [a.md](a.md)** now")).toEqual([
       { type: "mention", value: "a.md", source: "[a.md](a.md)", start: 10, end: 22 },

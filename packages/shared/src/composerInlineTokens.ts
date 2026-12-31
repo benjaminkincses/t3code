@@ -110,10 +110,15 @@ const MAX_FILE_LINK_LABEL_LENGTH = 512;
 // Full-width punctuation bounds the link without a space, as CJK text writes `（[a.md](a.md)）。谢谢`.
 const MENTION_TRAILING_CHARS = ".,!?;:…’”»›";
 const FILE_LINK_TRAILING_CHARS = `*~)"'«“‘‹${MENTION_TRAILING_CHARS}`;
+const FILE_LINK_OPEN_PREFIX_SOURCE = `((?:^|\\s|${SCRIPT_PUNCTUATION.source})[(*~"'“‘«»„‚‹›]*)`;
+const FILE_LINK_LABEL_SOURCE = `((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(`;
 const FILE_LINK_OPEN_REGEX = new RegExp(
-  `((?:^|\\s|${SCRIPT_PUNCTUATION.source})[(*~"'“‘«»„‚‹›]*)\\[((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(`,
+  `${FILE_LINK_OPEN_PREFIX_SOURCE}\\[${FILE_LINK_LABEL_SOURCE}`,
   "gu",
 );
+// The same label without the boundary prefix, for a link found while rescanning the
+// destination of an unclosed link, where no boundary stands before its `[`.
+const FILE_LINK_RESCAN_OPEN_REGEX = new RegExp(`\\[${FILE_LINK_LABEL_SOURCE}`, "y");
 const FILE_LINK_DESTINATION_REGEX = new RegExp(
   `([^)\\s]+)\\)(?=[${FILE_LINK_TRAILING_CHARS}]*(?:\\s|${SCRIPT_PUNCTUATION.source}))`,
   "uy",
@@ -172,6 +177,37 @@ function* fileLinkMatches(text: string) {
         failedThrough = FILE_LINK_DESTINATION_RUN_REGEX.lastIndex;
       }
       open.lastIndex = match.index + 1;
+      continue;
+    }
+    if ((destination[1] ?? "").includes("](")) {
+      const spannedEnd = FILE_LINK_DESTINATION_REGEX.lastIndex;
+      // This link was never closed and borrowed the closing paren of the last `](` in its span.
+      // Read that later link on its own so this one stays plain text instead of swallowing it
+      // or, when the labels match, corrupting it into this link's path.
+      const nestedClose = text.lastIndexOf("](", spannedEnd - 1);
+      const nestedIndex = nestedClose >= destinationStart ? text.lastIndexOf("[", nestedClose) : -1;
+      let rescued = false;
+      if (nestedIndex >= destinationStart) {
+        FILE_LINK_RESCAN_OPEN_REGEX.lastIndex = nestedIndex;
+        const nested = FILE_LINK_RESCAN_OPEN_REGEX.exec(text);
+        if (nested) {
+          FILE_LINK_DESTINATION_REGEX.lastIndex = nestedIndex + nested[0].length;
+          const nestedDestination = FILE_LINK_DESTINATION_REGEX.exec(text);
+          if (nestedDestination && !(nestedDestination[1] ?? "").includes("](")) {
+            const rescuedEnd = FILE_LINK_DESTINATION_REGEX.lastIndex;
+            open.lastIndex = rescuedEnd;
+            rescued = true;
+            yield {
+              index: nestedIndex,
+              prefix: "",
+              label: nested[1] ?? "",
+              encodedPath: nestedDestination[1] ?? "",
+              end: rescuedEnd,
+            };
+          }
+        }
+      }
+      if (!rescued) open.lastIndex = match.index + 1;
       continue;
     }
     open.lastIndex = FILE_LINK_DESTINATION_REGEX.lastIndex;
