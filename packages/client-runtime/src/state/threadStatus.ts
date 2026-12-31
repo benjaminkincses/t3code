@@ -1,3 +1,4 @@
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenPermissionDenial, hasUnseenRunFailure } from "./threadSettled.ts";
 
@@ -120,7 +121,9 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   if (status === "ready" && hasUnseenPermissionDenial(thread)) return "action";
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
+  if (hasUnseenRunFailure(thread)) return status;
+  // Background work still holding completion keeps an opened failure at Waiting, like the pill.
+  return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */
