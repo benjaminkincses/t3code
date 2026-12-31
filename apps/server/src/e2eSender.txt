@@ -1,0 +1,34 @@
+import UIKit
+import UniformTypeIdentifiers
+@main final class App: UIResponder, UIApplicationDelegate {
+  func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let c = UISceneConfiguration(name: nil, sessionRole: s.role); c.delegateClass = Scene.self; return c
+  }
+}
+final class Scene: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {
+    let w = UIWindow(windowScene: s as! UIWindowScene); w.rootViewController = Main(); w.makeKeyAndVisible(); window = w
+  }
+}
+final class Main: UIViewController {
+  func file(_ dir: String, _ name: String, _ text: String?) -> NSItemProvider {
+    let d = FileManager.default.temporaryDirectory.appendingPathComponent(dir); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+    let u = d.appendingPathComponent(name)
+    let body = text.map { "%PDF-1.4\n% \($0)\n" + String(repeating: "\($0) line\n", count: 200) + "%%EOF\n" } ?? ""
+    try! Data(body.utf8).write(to: u); return NSItemProvider(contentsOf: u)!
+  }
+  func item(_ p: [NSItemProvider]) -> NSExtensionItem { let i = NSExtensionItem(); i.attachments = p; return i }
+  func share(_ items: [NSExtensionItem]) { let v = UIActivityViewController(activityItems: items, applicationActivities: nil); v.popoverPresentationController?.sourceView = view; present(v, animated: true) }
+  override func viewDidLoad() {
+    super.viewDidLoad(); view.backgroundColor = .systemBackground
+    let cases: [(String, () -> [NSExtensionItem])] = [
+      ("Two reports", { [self.item([self.file("a", "r.pdf", "first")]), self.item([self.file("b", "r.pdf", "second")])] }),
+      ("Empty then report", { [self.item([self.file("c", "empty.pdf", nil), self.file("c", "full.pdf", "full")])] }),
+      ("One file", { [self.item([self.file("d", "one.pdf", "one")])] }),
+    ]
+    let st = UIStackView(arrangedSubviews: cases.map { c in UIButton(configuration: { var f = UIButton.Configuration.filled(); f.title = c.0; return f }(), primaryAction: UIAction { _ in self.share(c.1()) }) })
+    st.axis = .vertical; st.spacing = 24; st.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(st)
+    NSLayoutConstraint.activate([st.centerXAnchor.constraint(equalTo: view.centerXAnchor), st.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 80), st.widthAnchor.constraint(equalToConstant: 260)])
+  }
+}
