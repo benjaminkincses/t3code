@@ -24,6 +24,10 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { layer as layerHandlers, normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 import { ThreadToolkit } from "./tools.ts";
 
+it("t3_thread_search description states the limit range", () => {
+  expect(ThreadToolkit.tools.t3_thread_search.description).toContain("`limit`: 1 to 50 results");
+});
+
 it("queueEntry cuts queued text at a whole grapheme", () => {
   const runId = RunId.make("run-1");
   const entry = (text: string) =>
