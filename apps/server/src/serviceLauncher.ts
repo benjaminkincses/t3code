@@ -12,6 +12,7 @@ import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
+import { statfsFreeBytes } from "./statfsSpace.ts";
 
 import type {
   PendingServiceUpdate,
@@ -629,7 +630,7 @@ export interface BackupSpaceProbe {
 const filesystemBackupSpaceProbe: BackupSpaceProbe = {
   readFreeBytes: async (directory) => {
     const stats = await NodeFSP.statfs(directory);
-    return stats.bavail * stats.bsize;
+    return statfsFreeBytes(stats);
   },
   canClone: backupCanClone,
   cloneBlocksReads,

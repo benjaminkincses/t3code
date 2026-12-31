@@ -34,6 +34,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Config from "../config.ts";
+import { statfsFreeBytes, statfsTotalBytes } from "../statfsSpace.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -62,6 +63,7 @@ interface HostCpuSample {
 interface HostStatfsSample {
   readonly blocks: number;
   readonly bsize: number;
+  readonly frsize?: number;
   readonly bavail: number;
 }
 
@@ -793,6 +795,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   type StatfsResult = {
     readonly blocks: number;
     readonly bsize: number;
+    readonly frsize?: number;
     readonly bavail: number;
   } | null;
   const pendingStatfs = new Map<
@@ -856,8 +859,8 @@ const make = Effect.fn("makeHostResources")(function* () {
     }).pipe(
       Effect.map((stats) => {
         if (stats === null) return null;
-        const total = Math.round(stats.blocks * stats.bsize);
-        const free = Math.min(total, Math.max(0, Math.round(stats.bavail * stats.bsize)));
+        const total = Math.round(statfsTotalBytes(stats));
+        const free = Math.min(total, Math.max(0, Math.round(statfsFreeBytes(stats))));
         if (!Number.isSafeInteger(total) || !Number.isSafeInteger(free) || total < 0 || free < 0) {
           return null;
         }

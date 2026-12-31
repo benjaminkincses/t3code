@@ -24,6 +24,7 @@ import { checkMigrations, checkDatabaseFile, isDatabaseBusy } from "./Migrations
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import { rebuildMessageSearch } from "../orchestration-v2/messageSearchIndex.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
+import { statfsFreeBytes } from "../statfsSpace.ts";
 
 export class DatabaseMissingError extends Schema.TaggedError<DatabaseMissingError>()(
   "DatabaseMissingError",
@@ -580,7 +581,7 @@ const readVolume = Effect.fn("DatabaseMaintenance.readVolume")(function* (direct
     try: () => NodeFSP.statfs(directory),
     catch: checkError,
   });
-  return { dev, freeBytes: stats.bavail * stats.bsize };
+  return { dev, freeBytes: statfsFreeBytes(stats) };
 });
 
 /**

@@ -23,6 +23,7 @@ interface DiskFixture {
   readonly bavail: number;
   readonly blocks: number;
   readonly bsize: number;
+  readonly frsize?: number;
 }
 
 interface HostProbeOptions {
@@ -290,6 +291,42 @@ describe("HostResources.layer", () => {
         { mount: "/run/media/theo/Backup", freeBytes: 1000 * GiB, totalBytes: 2000 * GiB },
         { mount: "/windows/c", freeBytes: 256 * GiB, totalBytes: 512 * GiB, isWslDrive: true },
         { mount: "/", freeBytes: 20 * GiB, totalBytes: 100 * GiB },
+      ]);
+    }).pipe(Effect.provide(layerConfig)),
+  );
+
+  it.effect("counts disk blocks in frsize units when frsize differs from bsize", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* read.pipe(
+        Effect.provide(
+          linuxHost(
+            {
+              ...unlimitedCgroup,
+              "/proc/self/mountinfo": [
+                "34 48 0:30 / / rw,nosuid,nodev - ext4 /dev/mapper/vg-root rw\n",
+              ],
+            },
+            makeHostProbes({
+              disksByPath: {
+                "/": {
+                  bavail: 250 * 1024,
+                  blocks: 1000 * 1024,
+                  bsize: 1024 * 1024,
+                  frsize: 4096,
+                },
+              },
+            }),
+          ),
+        ),
+      );
+
+      expect(snapshot.disks).toEqual([
+        {
+          mount: "/",
+          freeBytes: 250 * 1024 * 4096,
+          totalBytes: 1000 * 1024 * 4096,
+          isT3Storage: true,
+        },
       ]);
     }).pipe(Effect.provide(layerConfig)),
   );

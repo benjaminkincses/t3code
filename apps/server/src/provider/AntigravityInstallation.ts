@@ -44,6 +44,7 @@ import { lock } from "proper-lockfile";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { statfsFreeBytes } from "../statfsSpace.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   commandCandidates,
@@ -1344,10 +1345,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         catch: (cause) => installationError("download", "Could not check free disk space.", cause),
       }).pipe(Effect.option);
       const required = MAX_DOWNLOAD_BYTES + MAX_EXECUTABLE_BYTES + FREE_SPACE_MARGIN;
-      if (
-        Option.isSome(available) &&
-        available.value.bavail * available.value.bsize < BigInt(required)
-      ) {
+      if (Option.isSome(available) && statfsFreeBytes(available.value) < BigInt(required)) {
         return yield* installationError(
           "download",
           `Antigravity needs at least ${Math.ceil(required / 1024 / 1024)} MiB of free space to install.`,
