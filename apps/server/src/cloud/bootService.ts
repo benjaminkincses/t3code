@@ -1128,14 +1128,26 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ...windowsTask,
       "/F",
     ]);
-    return create.pipe(
+    const registered = create.pipe(
       Effect.catch((error) =>
         Effect.flatMap(deleteUnloadableWindowsTask, (deleted) =>
           deleted ? create : Effect.fail(error),
         ),
       ),
-      Effect.asVoid,
     );
+    // A task file left as UTF-8 by an older launcher reads in the ANSI code page, so
+    // schtasks cannot resolve a non-ASCII account in it. Rewrite it as UTF-16LE first.
+    const encoded = Effect.gen(function* () {
+      const bytes = yield* fs.readFile(xmlPath);
+      if (bytes[0] !== 0xff || bytes[1] !== 0xfe) {
+        yield* fs.writeFile(xmlPath, encodeServiceTask(decodeServiceUnit(bytes)));
+      }
+    }).pipe(
+      Effect.mapError(
+        (cause) => new BootServiceCommandError({ step: "registering the scheduled task", cause }),
+      ),
+    );
+    return encoded.pipe(Effect.andThen(registered), Effect.asVoid);
   };
   /** Runs a command that changes the task; false when the task is not registered. */
   const changeWindowsTask = Effect.fn("cloud.boot_service.change_windows_task")(function* (

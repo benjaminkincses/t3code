@@ -1296,6 +1296,21 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("restart re-encodes a UTF-8 task file before registering it on Windows", () =>
+    Effect.gen(function* () {
+      const { service, fs, commands } = yield* makeHarness("win32");
+      const plan = yield* service.install();
+      const task = decodeServiceUnit(yield* fs.readFile(plan.unitPath));
+      // A launcher from before the UTF-16 fix left the task file as UTF-8 without a BOM.
+      yield* fs.writeFile(plan.unitPath, new TextEncoder().encode(task));
+      commands.length = 0;
+
+      expect(yield* service.restart).toBe("restarted");
+      expect([...(yield* fs.readFile(plan.unitPath)).subarray(0, 2)]).toEqual([0xff, 0xfe]);
+      expect(commands).toContain(`${SCHTASKS} /Create /XML ${plan.unitPath} /TN t3code-PC-theo /F`);
+    }),
+  );
+
   it.effect("repair starts again a Windows launcher whose task was deleted while it ran", () =>
     Effect.gen(function* () {
       const { service, control, commands } = yield* makeHarness("win32");
