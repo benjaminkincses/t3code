@@ -12,23 +12,29 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
   }
 }
 final class Main: UIViewController {
-  func file(_ dir: String, _ name: String, _ text: String?) -> NSItemProvider {
+  func file(_ dir: String, _ name: String, _ text: String?) -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(dir); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
     let u = d.appendingPathComponent(name)
     let body = text.map { "%PDF-1.4\n% \($0)\n" + String(repeating: "\($0) line\n", count: 200) + "%%EOF\n" } ?? ""
-    try! Data(body.utf8).write(to: u); return NSItemProvider(contentsOf: u)!
+    try! Data(body.utf8).write(to: u); return u
   }
-  func item(_ p: [NSItemProvider]) -> NSExtensionItem { let i = NSExtensionItem(); i.attachments = p; return i }
-  func share(_ items: [NSExtensionItem]) { let v = UIActivityViewController(activityItems: items, applicationActivities: nil); v.popoverPresentationController?.sourceView = view; present(v, animated: true) }
+  func share(_ items: [Any]) { let v = UIActivityViewController(activityItems: items, applicationActivities: nil); v.popoverPresentationController?.sourceView = view; present(v, animated: true) }
+  func provider(_ u: URL) -> NSItemProvider { NSItemProvider(contentsOf: u)! }
+  func config(_ u: [URL]) { let v = UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: u.map(provider))); present(v, animated: true) }
+  func reports() -> [URL] { [file("a", "r.pdf", "first"), file("b", "r.pdf", "second")] }
+  func empties() -> [URL] { [file("c", "empty.pdf", nil), file("c", "full.pdf", "full")] }
   override func viewDidLoad() {
     super.viewDidLoad(); view.backgroundColor = .systemBackground
-    let cases: [(String, () -> [NSExtensionItem])] = [
-      ("Two reports", { [self.item([self.file("a", "r.pdf", "first")]), self.item([self.file("b", "r.pdf", "second")])] }),
-      ("Empty then report", { [self.item([self.file("c", "empty.pdf", nil), self.file("c", "full.pdf", "full")])] }),
-      ("One file", { [self.item([self.file("d", "one.pdf", "one")])] }),
+    let cases: [(String, () -> Void)] = [
+      ("Reports as links", { self.share(self.reports()) }),
+      ("Reports as providers", { self.share(self.reports().map(self.provider)) }),
+      ("Reports as config", { self.config(self.reports()) }),
+      ("Empty as links", { self.share(self.empties()) }),
+      ("Empty as providers", { self.share(self.empties().map(self.provider)) }),
+      ("Empty as config", { self.config(self.empties()) }),
     ]
-    let st = UIStackView(arrangedSubviews: cases.map { c in UIButton(configuration: { var f = UIButton.Configuration.filled(); f.title = c.0; return f }(), primaryAction: UIAction { _ in self.share(c.1()) }) })
-    st.axis = .vertical; st.spacing = 24; st.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(st)
+    let st = UIStackView(arrangedSubviews: cases.map { c in UIButton(configuration: { var f = UIButton.Configuration.filled(); f.title = c.0; return f }(), primaryAction: UIAction { _ in c.1() }) })
+    st.axis = .vertical; st.spacing = 14; st.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(st)
     NSLayoutConstraint.activate([st.centerXAnchor.constraint(equalTo: view.centerXAnchor), st.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 80), st.widthAnchor.constraint(equalToConstant: 260)])
   }
 }
