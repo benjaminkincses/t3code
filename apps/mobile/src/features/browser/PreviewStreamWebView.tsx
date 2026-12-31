@@ -22,7 +22,7 @@ import {
   useState,
   type Ref,
 } from "react";
-import { type M, getMessages, msg, useGT, useMessages } from "gt-react-native";
+import { type M, msg, useGT, useMessages } from "gt-react-native";
 import { Platform, Pressable, TextInput, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { WebView } from "react-native-webview";
@@ -33,11 +33,10 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Sheet } from "../../components/ui/Sheet";
 import { PdfPreview } from "../../components/PdfPreview";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
-import { removePickerCacheFiles } from "../../lib/composerImages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { usePreviewStreamAccess } from "../../state/preview";
 import { previewPromptText } from "./previewPromptText";
+import { sendFilesToPage } from "./sendFilesToPage";
 
 import {
   previewStreamDocument,
@@ -72,42 +71,6 @@ type NativeStreamBridge = {
   readonly compact?: boolean;
   readonly pdfUri?: string | null;
 };
-
-async function sendFilesToPage(chooser: PreviewStreamFileChooser, pick: boolean) {
-  const body = new FormData();
-  const stagedUris: string[] = [];
-  if (pick) {
-    const { getDocumentAsync } = await import("expo-document-picker");
-    const endHandoff = beginForegroundHandoff();
-    let result: Awaited<ReturnType<typeof getDocumentAsync>>;
-    try {
-      result = await getDocumentAsync({ multiple: chooser.multiple, copyToCacheDirectory: true });
-    } finally {
-      endHandoff();
-    }
-    for (const asset of result.canceled ? [] : result.assets) {
-      stagedUris.push(asset.uri);
-      body.append("file", {
-        uri: asset.uri,
-        name: asset.name,
-        type: asset.mimeType ?? "application/octet-stream",
-      } as unknown as Blob);
-    }
-  }
-  try {
-    const response = await fetch(chooser.uploadUrl, {
-      method: "POST",
-      body,
-      credentials: chooser.credentials ? "include" : "omit",
-    });
-    if (!response.ok)
-      throw new Error(
-        (await response.text()) || (await getMessages())(msg("The upload was refused.")),
-      );
-  } finally {
-    await removePickerCacheFiles(stagedUris);
-  }
-}
 
 function offerDownload(download: PreviewStreamDownload, m: M) {
   Dialog.alert(m(msg`Downloaded ${{ fileName: download.fileName }}`), undefined, [
