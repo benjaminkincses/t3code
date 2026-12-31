@@ -5014,6 +5014,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               ) {
                 continue;
               }
+              // Live tool starts return early for the question tool, so it never gets a row.
+              if (part.name === "question") continue;
               if (!turn.tools.has(part.id)) {
                 turn.tools.set(part.id, { name: part.name, input: {} });
                 turn.startedAt.set(part.id, yield* DateTime.now);

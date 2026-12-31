@@ -4392,6 +4392,61 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  // regression: #70081
+  it.effect("leaves the question tool out of a reconnect backfill", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq("<any>", PROMPT_ID),
+        ...reconnected({ [SESSION]: { type: "running" } }, undefined, {
+          content: [
+            { type: "text", text: "Sent while down." },
+            {
+              type: "tool",
+              id: "call_question",
+              name: "question",
+              executed: true,
+              state: {
+                status: "completed",
+                input: { questions: [{ question: "Pick one?", header: "Choice" }] },
+                content: [{ type: "text", text: "User has answered your questions: Choice: a" }],
+                metadata: {},
+              },
+              time: { created: 2, ran: 2, completed: 2 },
+            },
+            {
+              type: "tool",
+              id: "call_gap",
+              name: "shell",
+              executed: true,
+              state: {
+                status: "completed",
+                input: { command: "echo GAP" },
+                content: [{ type: "text", text: "GAP" }],
+                metadata: {},
+              },
+              time: { created: 2, ran: 2, completed: 2 },
+            },
+          ],
+        }),
+        ...openRequests(),
+        textEnded("msg_assistant_after", "Arrived after."),
+        execOk(),
+      ]);
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      assert.includeMembers(asstTexts(harness), ["Sent while down.", "Arrived after."]);
+      const items = harness.eventsOf("turn_item.updated").flatMap((e) => [e.turnItem]);
+      assert.equal(
+        items.filter((i) => i.type === "command_execution" && i.status === "completed").length,
+        1,
+      );
+      assert.equal(
+        items.some((i) => i.id.includes("call_question")),
+        false,
+      );
+      assert.equal(JSON.stringify(items).includes("User has answered your questions"), false);
+    }),
+  );
+
   it.effect("closes every streamed block when the server died mid-response", () =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openResumed([
