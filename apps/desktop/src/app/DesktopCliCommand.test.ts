@@ -321,6 +321,66 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
+  it.effect("on Windows reports another t3 first on the user PATH as shadowing ours", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const otherDir = path.join(home, "other-cli");
+      yield* fs.makeDirectory(otherDir, { recursive: true });
+      const other = path.join(otherDir, "t3.cmd");
+      yield* fs.writeFileString(other, "@echo OTHER_T3\n");
+      const command = yield* commandIn({
+        home,
+        platform: "win32",
+        env: { PATH: otherDir, SHELL: "/bin/zsh" },
+      });
+
+      expect(yield* command.state).toEqual({
+        supported: true,
+        installedPath: null,
+        onPath: false,
+        launcherPath: null,
+        shadowedBy: other,
+      });
+      expect((yield* Effect.flip(command.install)).message).toContain(
+        "runs first in a new terminal",
+      );
+      expect(yield* fs.readFileString(other)).toBe("@echo OTHER_T3\n");
+    }),
+  );
+
+  it.effect("on Windows a desktop command shadowed later is off PATH", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const otherDir = path.join(home, "other-cli");
+      yield* fs.makeDirectory(otherDir, { recursive: true });
+      const other = path.join(otherDir, "t3.cmd");
+      yield* fs.writeFileString(other, "@echo OTHER_T3\n");
+      const { registry, spawner } = fakePowerShell("");
+      const command = yield* commandIn({ home, platform: "win32" }, spawner);
+
+      const installed = yield* command.install;
+      expect(installed.onPath).toBe(true);
+      const launcherDir = path.dirname(installed.installedPath ?? "");
+      registry.path = `${otherDir};${launcherDir}`;
+      const writes = registry.writes;
+      expect(yield* command.state).toMatchObject({
+        installedPath: installed.installedPath,
+        onPath: false,
+        shadowedBy: other,
+      });
+      expect((yield* Effect.flip(command.install)).message).toContain(
+        "runs first in a new terminal",
+      );
+      expect(registry.writes).toBe(writes);
+      expect(registry.path).toBe(`${otherDir};${launcherDir}`);
+      expect(yield* fs.readFileString(other)).toBe("@echo OTHER_T3\n");
+    }),
+  );
+
   it.effect("round-trips an unexpanded user PATH through the Win32 registry", () =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "win32") return;

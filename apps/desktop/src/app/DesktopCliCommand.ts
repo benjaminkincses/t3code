@@ -381,8 +381,38 @@ export const make = Effect.gen(function* () {
     return Option.none<string>();
   });
 
+  const isFile = (target: string) =>
+    fs.stat(target).pipe(
+      Effect.map((info) => info.type === "File"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  // The first `t3` a Windows command search would run in these folders, if it is not ours.
+  // Windows decides by extension, not by an execute bit.
+  const foreignWindowsFirst = Effect.fn("DesktopCliCommand.foreignWindowsFirst")(function* (
+    directories: ReadonlyArray<string>,
+  ) {
+    for (const directory of directories) {
+      for (const name of ["t3.exe", "t3.cmd"]) {
+        const candidate = path.join(directory, name);
+        if (!(yield* isFile(candidate))) continue;
+        return (yield* runsOurLauncher(candidate)) ? Option.none<string>() : Option.some(candidate);
+      }
+    }
+    return Option.none<string>();
+  });
+
   const foreignFirstOnPath = Effect.gen(function* () {
-    if (windows) return Option.none<string>();
+    if (windows) {
+      const fromEnv = yield* foreignWindowsFirst(pathEntries(env.PATH, ";"));
+      if (Option.isSome(fromEnv)) return fromEnv;
+      // A new terminal also gets the user PATH, which this process may predate. Only an
+      // install of ours reads it here; Install checks the entries it extends either way.
+      if (!(yield* exists(ownedPathMarker))) return Option.none<string>();
+      const userPath = yield* Effect.option(readUserPath);
+      if (Option.isNone(userPath)) return Option.none<string>();
+      return yield* foreignWindowsFirst(pathEntries(userPath.value, ";"));
+    }
     const first = yield* firstOnPath;
     if (Option.isNone(first) || (yield* runsOurLauncher(first.value))) return Option.none<string>();
     return first;
@@ -523,7 +553,7 @@ export const make = Effect.gen(function* () {
     const shadow = Option.isSome(shadowedBy) ? { shadowedBy: shadowedBy.value } : {};
     const first = yield* firstOnPath;
     const onPath = windows
-      ? Option.isSome(installed)
+      ? Option.isSome(installed) && Option.isNone(shadowedBy)
       : Option.isSome(first) && (yield* runsOurLauncher(first.value));
     // Only a folder missing from PATH, with no other t3 first: with one, the added folder (last
     // on PATH) would still not run this t3.
@@ -576,7 +606,15 @@ export const make = Effect.gen(function* () {
           `T3 Code cannot put ${binDirectory} on PATH because it has a ";". Run ${launcher} directly.`,
         );
       }
+      const shadowMessage = (candidate: string) =>
+        `Another t3 at ${candidate} runs first in a new terminal. Remove it, or run the launcher directly at ${launcher}.`;
+      const shadowedBy = yield* foreignFirstOnPath;
+      if (Option.isSome(shadowedBy)) return yield* fail(shadowMessage(shadowedBy.value));
       const entries = pathEntries(yield* readUserPath, ";");
+      const entryShadowedBy = yield* foreignWindowsFirst(entries);
+      if (Option.isSome(entryShadowedBy)) {
+        return yield* fail(shadowMessage(entryShadowedBy.value));
+      }
       const present = entries.some((entry) => sameWindowsPath(entry, binDirectory));
       if (!present) {
         yield* fs
