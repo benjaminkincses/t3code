@@ -41,4 +41,19 @@ describe("hasUnrepresentableProjectPathWhitespace", () => {
   it("allows a normal folder with a trailing slash and whitespace in a parent folder", () => {
     expect(hasUnrepresentableProjectPathWhitespace("/workspace/demo /child/", "Linux")).toBe(false);
   });
+
+  it("rejects a Windows folder ending in a Unicode space that trimming would drop", () => {
+    expect(hasUnrepresentableProjectPathWhitespace("C:\\Users\\me\\inbox\u3000", "Win32")).toBe(
+      true,
+    );
+    expect(hasUnrepresentableProjectPathWhitespace("C:\\Users\\me\\inbox\u3000\\", "Win32")).toBe(
+      true,
+    );
+    expect(hasUnrepresentableProjectPathWhitespace("C:\\Users\\me\\inbox\u3000 ", "Win32")).toBe(
+      true,
+    );
+    // Windows strips a trailing ASCII space itself, so that one stays a typing slip.
+    expect(hasUnrepresentableProjectPathWhitespace("C:\\Users\\me\\inbox ", "Win32")).toBe(false);
+    expect(hasUnrepresentableProjectPathWhitespace("C:\\Users\\me\\inbox\\", "Win32")).toBe(false);
+  });
 });

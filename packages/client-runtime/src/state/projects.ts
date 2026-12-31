@@ -148,16 +148,20 @@ function resolveProjectPath(
 }
 
 /**
- * Project roots are stored trimmed. Trimming a POSIX path can name its sibling.
- * Windows file names cannot end in whitespace. Trim typed text first: a space after the
- * whole path is a typing slip, while in a picked path it belongs to the folder's name.
+ * Project roots are stored trimmed. Trimming a path can name its sibling.
+ * Windows strips a trailing ASCII space but keeps a trailing Unicode one,
+ * so only the Unicode tail is unrepresentable there.
  */
 export function hasUnrepresentableProjectPathWhitespace(
   value: string,
   platform: string,
   cwd?: string | null,
 ): boolean {
-  if (isWindowsPlatform(platform)) return false;
+  if (isWindowsPlatform(platform)) {
+    const withoutSeparators = value.replace(/[/\\]+$/, "");
+    const withoutAsciiSpaces = withoutSeparators.replace(/ +$/, "");
+    return /\s$/.test(withoutAsciiSpaces);
+  }
   // A separator or a dot segment can follow the whitespace in the final folder name.
   const endsInWhitespace = (path: string) => /\s\/*$/.test(path);
   // The server resolves `demo` like `./demo`; without a cwd any base shows the last name.
