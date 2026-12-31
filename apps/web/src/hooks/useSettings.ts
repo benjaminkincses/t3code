@@ -1,5 +1,5 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useRef, useSyncExternalStore, use } from "react";
+import { useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -37,6 +37,7 @@ import {
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
+  withPendingModelFavorites,
 } from "@t3tools/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
@@ -474,13 +475,23 @@ export function useUpdateEnvironmentModelPreferences(environmentId: EnvironmentI
   };
 }
 
+interface PendingEnvironmentModelFavorite {
+  favorite: boolean;
+  settings: ServerSettings;
+  pending: boolean;
+  environmentId: EnvironmentId;
+  provider: ProviderInstanceId;
+  model: string;
+}
+
+const pendingEnvironmentModelFavoritesAtom = Atom.make<
+  ReadonlyMap<string, PendingEnvironmentModelFavorite>
+>(new Map());
+
 /** Send the desired state so two clients adding a favorite do not cancel each other. */
 export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId | null) {
   const m = useMessages();
   const registry = use(RegistryContext);
-  const pendingFavorites = useRef(
-    new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
-  );
   const save = useUpdateEnvironmentModelPreferences(environmentId);
   return async (provider: ProviderInstanceId, model: string) => {
     if (!environmentId) return;
@@ -502,7 +513,7 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     const currentSettings = registry.get(settingsAtom) ?? settings;
     const favorites = resolveModelPreferences(currentSettings, getClientSettings()).favorites;
     const key = JSON.stringify([environmentId, provider, model]);
-    const previous = pendingFavorites.current.get(key);
+    const previous = registry.get(pendingEnvironmentModelFavoritesAtom).get(key);
     // Keep the acknowledged choice until the config stream catches up with the RPC reply.
     const previousFavorite =
       previous && (previous.pending || previous.settings.favorites === currentSettings.favorites)
@@ -512,8 +523,13 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
       favorite: !previousFavorite,
       settings: currentSettings,
       pending: true,
+      environmentId,
+      provider,
+      model,
     };
-    pendingFavorites.current.set(key, pending);
+    const withPending = new Map(registry.get(pendingEnvironmentModelFavoritesAtom));
+    withPending.set(key, pending);
+    registry.set(pendingEnvironmentModelFavoritesAtom, withPending);
     const result = await save({
       setModelFavorites: [{ provider, model, favorite: pending.favorite }],
     });
@@ -523,17 +539,26 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
       registry.get(settingsAtom)?.favorites === currentSettings.favorites
     ) {
       pending.pending = false;
+      registry.set(
+        pendingEnvironmentModelFavoritesAtom,
+        new Map(registry.get(pendingEnvironmentModelFavoritesAtom)),
+      );
     }
-    if (pending.pending && pendingFavorites.current.get(key) === pending) {
+    if (
+      pending.pending &&
+      registry.get(pendingEnvironmentModelFavoritesAtom).get(key) === pending
+    ) {
+      const nextPending = new Map(registry.get(pendingEnvironmentModelFavoritesAtom));
       if (
         previous &&
         !previous.pending &&
         registry.get(settingsAtom)?.favorites === previous.settings.favorites
       ) {
-        pendingFavorites.current.set(key, previous);
+        nextPending.set(key, previous);
       } else {
-        pendingFavorites.current.delete(key);
+        nextPending.delete(key);
       }
+      registry.set(pendingEnvironmentModelFavoritesAtom, nextPending);
     }
   };
 }
@@ -545,7 +570,23 @@ export function useEnvironmentModelPreferences(environmentId: EnvironmentId | nu
     environmentId ? serverEnvironment.settingsValueAtom(environmentId) : noEnvironmentSettingsAtom,
   );
   const legacy = useClientSettings(selectLegacyModelPreferences);
-  return resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, legacy);
+  const pendingFavorites = useAtomValue(pendingEnvironmentModelFavoritesAtom);
+  const resolved = resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, legacy);
+  if (!environmentId) return resolved;
+  return {
+    ...resolved,
+    favorites: withPendingModelFavorites(
+      resolved.favorites,
+      [...pendingFavorites.values()]
+        .filter((entry) => entry.environmentId === environmentId)
+        .map((entry) => ({
+          provider: entry.provider,
+          model: entry.model,
+          favorite: entry.favorite,
+          applies: entry.pending || entry.settings.favorites === settings?.favorites,
+        })),
+    ),
+  };
 }
 
 export function readEnvironmentSettings(environmentId: EnvironmentId): UnifiedSettings {

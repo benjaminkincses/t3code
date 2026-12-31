@@ -24,6 +24,7 @@ import {
   modelPreferencesMigrationPatch,
   resolveModelFavoriteSlug,
   resolveModelPreferences,
+  withPendingModelFavorites,
   isModelSelectionProviderEnabled,
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
@@ -720,6 +721,48 @@ describe("synchronized model preferences", () => {
         setModelFavorites: modelFavoriteChanges(providers, unstarred.favorites ?? [], row, true),
       }).favorites,
     ).toEqual([favorites[3], favorites[4], row]);
+  });
+
+  it("shows a pending star tap before the server settings catch up", () => {
+    const favorites = [{ provider, model: "sol" }];
+    const starred = withPendingModelFavorites(favorites, [
+      { provider, model: "astra", favorite: true, applies: true },
+    ]);
+    expect(starred).toEqual([
+      { provider, model: "sol" },
+      { provider, model: "astra" },
+    ]);
+    expect(
+      withPendingModelFavorites(starred, [
+        { provider, model: "astra", favorite: false, applies: true },
+      ]),
+    ).toEqual(favorites);
+    expect(
+      withPendingModelFavorites(favorites, [
+        { provider, model: "luna", favorite: true, applies: false },
+      ]),
+    ).toEqual(favorites);
+    const providers = [
+      {
+        instanceId: provider,
+        models: [
+          {
+            slug: "carbon",
+            name: "carbon",
+            aliases: ["default"],
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+      },
+    ];
+    expect(
+      withPendingModelFavorites(
+        [{ provider, model: "default" }],
+        [{ provider, model: "carbon", favorite: false, applies: true }],
+        providers,
+      ),
+    ).toEqual([]);
   });
 });
 

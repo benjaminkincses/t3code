@@ -19,6 +19,7 @@ import {
   modelPreferencesMigrationPatch,
   resolveModelFavoriteSlug,
   resolveModelPreferences,
+  withPendingModelFavorites,
 } from "@t3tools/shared/serverSettings";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -383,9 +384,20 @@ function ThreadSettingsSessionProvider(
     props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
   ).data;
   const connectionGeneration = connection?.phase === "connected" ? connection.generation : null;
-  const pendingFavorites = useRef(
-    new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
-  );
+  type PendingFavoriteEntry = {
+    favorite: boolean;
+    settings: ServerSettings;
+    pending: boolean;
+    environmentId: string;
+    provider: ProviderInstanceId;
+    model: string;
+  };
+  const pendingFavorites = useRef(new Map<string, PendingFavoriteEntry>());
+  const [displayedPendingFavorites, setDisplayedPendingFavorites] = useState<
+    ReadonlyMap<string, PendingFavoriteEntry>
+  >(new Map());
+  const publishPendingFavorites = () =>
+    setDisplayedPendingFavorites(new Map(pendingFavorites.current));
   const isApplied = (option: ModelOption) =>
     option.selection.instanceId === props.selectedModel?.instanceId &&
     option.selection.model === props.selectedModel.model;
@@ -442,8 +454,20 @@ function ThreadSettingsSessionProvider(
   ]);
   // A favorite saved under an alias sits on its catalog row, in the catalog the rows come from.
   const catalogProviders = serverConfigForCwd(config, props.cwd)?.providers ?? [];
+  const displayedModelFavorites = withPendingModelFavorites(
+    modelFavorites,
+    [...displayedPendingFavorites.values()]
+      .filter((entry) => entry.environmentId === props.environmentId)
+      .map((entry) => ({
+        provider: entry.provider,
+        model: entry.model,
+        favorite: entry.favorite,
+        applies: entry.pending || entry.settings.favorites === settings?.favorites,
+      })),
+    catalogProviders,
+  );
   const favoriteKeys = new Set(
-    modelFavorites.map((favorite) =>
+    displayedModelFavorites.map((favorite) =>
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
@@ -479,8 +503,16 @@ function ThreadSettingsSessionProvider(
               favorite.provider === row.provider &&
               resolveModelFavoriteSlug(providers, favorite) === row.model,
           );
-    const pending = { favorite: !previousFavorite, settings: currentSettings, pending: true };
+    const pending = {
+      favorite: !previousFavorite,
+      settings: currentSettings,
+      pending: true,
+      environmentId,
+      provider: row.provider,
+      model: row.model,
+    };
     pendingFavorites.current.set(key, pending);
+    publishPendingFavorites();
     setRailChoice(rail);
     void Haptics.selectionAsync();
     const result = await saveSettings({
@@ -498,6 +530,7 @@ function ThreadSettingsSessionProvider(
         currentSettings.favorites
     ) {
       pending.pending = false;
+      publishPendingFavorites();
     }
     if (pending.pending && pendingFavorites.current.get(key) === pending) {
       if (
@@ -510,6 +543,7 @@ function ThreadSettingsSessionProvider(
       } else {
         pendingFavorites.current.delete(key);
       }
+      publishPendingFavorites();
     }
   };
   const [searchQuery, setSearchQuery] = useState("");

@@ -863,6 +863,48 @@ export function modelFavoriteChanges(
   }));
 }
 
+/** A star tap whose server settings have not caught up yet, shown in pickers right away. */
+export interface PendingModelFavorite {
+  readonly provider: ModelFavorite["provider"];
+  readonly model: string;
+  readonly favorite: boolean;
+  readonly applies: boolean;
+}
+
+/**
+ * The favorites to display while a star tap is still saving: a pending star adds its row and a
+ * pending unstar removes it, including a favorite saved under an alias of the row when the
+ * catalog is given. Entries that no longer apply are left to the server settings.
+ */
+export function withPendingModelFavorites(
+  favorites: ReadonlyArray<ModelFavorite>,
+  pending: ReadonlyArray<PendingModelFavorite>,
+  providers?: FavoriteCatalog,
+): ReadonlyArray<ModelFavorite> {
+  const displayModel = (favorite: ModelFavorite) =>
+    providers ? resolveModelFavoriteSlug(providers, favorite) : favorite.model;
+  let displayed = [...favorites];
+  for (const entry of pending) {
+    if (!entry.applies) continue;
+    if (entry.favorite) {
+      if (
+        !displayed.some(
+          (candidate) =>
+            candidate.provider === entry.provider && displayModel(candidate) === entry.model,
+        )
+      ) {
+        displayed.push({ provider: entry.provider, model: entry.model });
+      }
+    } else {
+      displayed = displayed.filter(
+        (candidate) =>
+          !(candidate.provider === entry.provider && displayModel(candidate) === entry.model),
+      );
+    }
+  }
+  return displayed;
+}
+
 /** Empty legacy values do not claim ownership before another client can migrate its saved list. */
 export function modelPreferencesMigrationPatch(
   settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,
