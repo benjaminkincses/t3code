@@ -1,0 +1,1 @@
+c0d98b1-joins auto-join-root,auto-join-project,auto-join-case,auto-join-docs,auto-join-physical
