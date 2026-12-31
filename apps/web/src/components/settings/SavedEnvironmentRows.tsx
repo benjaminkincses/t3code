@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -705,11 +706,16 @@ function ConfiguredCloudLinkRow({
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
   const messages = useMessages();
-  const connectDenial = managedCapabilityDenial(
-    useManagedPolicy(environmentId),
-    "connect",
-    messages,
-  );
+  const managedPolicy = useManagedPolicy(environmentId);
+  const connectDenial = managedCapabilityDenial(managedPolicy, "connect", messages);
+  // A policy can allow T3 Connect while still locking this one setting, so the
+  // approval switch follows the setting lock, not just the capability denial.
+  const connectDeviceApprovalDenial =
+    connectDenial ??
+    (managedPolicy !== undefined &&
+    isManagedSettingPath(managedPolicy, "requireConnectDeviceApproval")
+      ? gt`Managed by ${{ organization: managedPolicy.organization }}.`
+      : undefined);
   const turnOn = useT3ConnectTurnOn(environmentId);
   const accessSettings = useAccessSettingsEnvironment(environmentId);
   const tunnelOffBlocked =
@@ -960,16 +966,19 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("connect-device-approval").title}
           description={gt`Devices that sign in to your T3 Connect account wait until someone already connected here approves them.`}
-          managed={connectDenial}
+          managed={connectDeviceApprovalDenial}
           control={
             <CloudLinkSwitch
               ariaLabel={gt`Require approval for new T3 Connect devices`}
               checked={connectDeviceApproval.required}
-              disabled={!connectDeviceApproval.canManage}
+              disabled={
+                !connectDeviceApproval.canManage || connectDeviceApprovalDenial !== undefined
+              }
               disabledReason={
-                connectDeviceApproval.canManage
+                connectDeviceApprovalDenial ??
+                (connectDeviceApproval.canManage
                   ? null
-                  : gt`Your session does not have permission to manage access.`
+                  : gt`Your session does not have permission to manage access.`)
               }
               onCheckedChange={(enabled) =>
                 updateEnvironmentSettings({ requireConnectDeviceApproval: enabled })
