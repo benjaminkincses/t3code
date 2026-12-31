@@ -156,6 +156,9 @@ function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): str
       return `Antigravity exited unexpectedly${reason}. Start sign-in again.`;
     }
     if (isAcpRequestError(error.value)) {
+      if (/interactive[^.]*sign-in[^.]*available/i.test(error.value.errorMessage)) {
+        return "Interactive Google sign-in is unavailable in this configuration. The active gateway configuration prevents interactive login, so retrying with the same configuration will not help.";
+      }
       if (error.value.errorMessage.includes("SUBSCRIPTION_REQUIRED")) {
         return "Google requires an eligible Antigravity subscription for this account.";
       }

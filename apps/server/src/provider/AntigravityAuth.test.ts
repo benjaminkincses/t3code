@@ -246,6 +246,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
     }),
   );
 
+  it.effect("names the gateway configuration when interactive sign-in is unavailable", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ interactive: false });
+      yield* harness.auth.controller.start(owner);
+      yield* Deferred.await(harness.authenticateCalled);
+      yield* Deferred.fail(
+        harness.authenticated,
+        AcpErrors.AcpRequestError.internalError(
+          "interactive Google sign-in isn't available in this configuration",
+        ),
+      );
+      const failed = yield* phase(harness.auth, "failed");
+      assert.include(failed.message ?? "", "gateway");
+      assert.notInclude(failed.message ?? "", "Start sign-in again");
+      yield* Deferred.await(harness.closed);
+    }),
+  );
+
   it.effect("tells the user when the agent cannot reach Google", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ interactive: false });
